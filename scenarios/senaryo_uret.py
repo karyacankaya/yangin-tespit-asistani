@@ -36,11 +36,14 @@ SENARYOLAR = {
     },
     # S2 — Otel banyosu, buhar (yanlış alarm). 4. kayıt oturumu: etiket hep 0 (yangın yok),
     # nem %39'dan %75'e, TVOC 0'dan 2500'e çıkıyor; sensör modeli 0.60'ı geçiyor ama 0.95'e hiç ulaşmıyor.
-    # Kareler: aynı kamera, önce açık hava, sonra sis/yağmur (yangına benzeyen ama yangın olmayan sahne).
+    # Kareler: aynı kamera, önce açık hava, sonra sis/yağmur; 5. saniyeden itibaren puslu bir kare
+    # (AoF06898, D-Fire test, yangınsız) — YOLO bu pusu düşük güvenle duman sanıyor (~0.40).
+    # Böylece S2 hem eski (ortak şüphe 0.60) hem notebook 07'de önerilen (sensör 0.88 / kamera 0.25)
+    # eşiklerle 5. saniyede ŞÜPHELİ olur ve hiçbir zaman DOĞRULANMIŞ olmaz.
     "s2_yanlis_alarm.json": {
         "satirlar": [54974, 55004, 55034, 55064, 55094, 55124, 55154, 55184],
         "kareler": ["AoF06858.jpg", "AoF06875.jpg", "AoF06856.jpg", "AoF06884.jpg",
-                    "AoF06856.jpg", "AoF06884.jpg", "AoF06856.jpg", "AoF06884.jpg"],
+                    "AoF06856.jpg", "AoF06898.jpg", "AoF06898.jpg", "AoF06898.jpg"],
     },
     # S3 — Kampüs kütüphanesi, gerçek yangın. 1. kayıt oturumunda etiketin 0'dan 1'e geçtiği an (satır 3178).
     # Kareler: önce olay yok, sonra yalnız duman, sonra duman + alev (erken tespit: duman alevden önce görülür).
