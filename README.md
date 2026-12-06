@@ -18,8 +18,8 @@
 ```
 yangin-tespit-asistani/
 ├── app/            # Streamlit web arayüzü (main.py)
-├── src/            # Çekirdek kod: sensor.py, vision.py, fusion.py, rag.py
-├── notebooks/      # 01-02 sensör verisi ve modeli, 03-04 D-Fire ve YOLO (Colab)
+├── src/            # Çekirdek kod: sensor.py, vision.py, fusion.py, rag.py, agent.py, multimodal.py
+├── notebooks/      # 01-02 sensör, 03-04 D-Fire ve YOLO (Colab), 05 CLIP, 06 tokenizasyon, 07 füzyon eşikleri
 ├── kb/             # Bilgi tabanı: maddeler.jsonl, prosedur_adimlari.jsonl, sistem_promptu.txt
 ├── scenarios/      # S1, S2, S3 senaryoları (gerçek veriden) + kareler/ + senaryo_uret.py
 ├── models/         # Eğitilmiş model dosyaları (GitHub'a yüklenmez, bkz. models/README.md)
@@ -42,13 +42,15 @@ streamlit run app/main.py
 
 Model dosyaları yoksa uygulama yine açılır; senaryo dosyalarındaki kayıtlı model çıktılarıyla çalışır.
 
+Notebook 05 ve 07 D-Fire'ın val ve test görüntülerini kullanır. Drive > `veri seti/DFire/` klasörünü proje klasörünün **yanına** (`../DFire/data/`) koyun ya da yolu `DFIRE_KLASORU` ortam değişkeniyle verin.
+
 ## 🧪 Testler
 
 ```bash
 python -m pytest
 ```
 
-Füzyon kuralları, senaryoların beklenen seviyeleri (S1 hiç alarm yok, S2 ŞÜPHELİ'de kalır, S3 DOĞRULANMIŞ olur) ve — model dosyaları varsa — sensör ve görüntü modelleri test edilir.
+Füzyon kuralları, senaryoların beklenen seviyeleri (S1 hiç alarm yok, S2 ŞÜPHELİ'de kalır, S3 DOĞRULANMIŞ olur) ve — model dosyaları varsa — sensör, görüntü ve CLIP modelleri test edilir. Model dosyası olmayan testler hata vermez, atlanır (SKIPPED).
 
 ## 🤖 Modeller (özet)
 
@@ -56,6 +58,10 @@ Füzyon kuralları, senaryoların beklenen seviyeleri (S1 hiç alarm yok, S2 Ş�
 |---|---|---|
 | Sensör: Random Forest (50 ağaç, derinlik 4) | Smoke Detection (62.630 satır, 12 kanal) | Test: recall 0,989, ROC-AUC 0,991, eşik 0,8 |
 | Görüntü: YOLOv8n (50 epoch, 416 px) | D-Fire (sınıf 0 = duman, 1 = alev) | Test: mAP@0.5 0,731 (duman 0,804, alev 0,658); 200 yangınsız görüntüde yanlış alarm %2,5; 200 yangınlı görüntüde yakalama %93 |
+| İkinci görüş: CLIP ViT-B/32 (sıfır-atış) | Eğitim yok | Veto olarak yakalamayı düşürdüğü için kullanılmadı; ŞÜPHELİ ekranında operatöre sahne notu verir (notebook 05) |
+| Füzyon eşikleri | Sensör test bölmesi + D-Fire test bölmesi, aynı etiketle eşleştirilmiş | Şimdiki eşiklerle yanlış alarm %54,8; şüphe eşiği sensör 0,88 / kamera 0,25 olarak ayrılırsa %5,0, yakalama 0,998 (notebook 07) |
+
+Ayrıntılı sürüm tablosu: [models/README.md](models/README.md).
 
 ---
 
