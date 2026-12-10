@@ -17,7 +17,7 @@ Sistemde kullanılan her modelin hangi veriyle, ne zaman ve hangi ayarla eğitil
 | Model | Dosya / kaynak | Veri | Eğitim | Sonuç (test) | Notebook |
 |---|---|---|---|---|---|
 | Sensör: Random Forest (50 ağaç, derinlik 4) | `sensor_model.joblib` (Drive > Modeller) | Smoke Detection, 62.630 satır; oturum içinde zamana göre %60 / %20 / %20 | Ekim 2026 (Drive'a 23 Ekim'de yüklendi), scikit-learn 1.9.1, eşik 0,8 doğrulamada seçildi | recall 0,989 · ROC-AUC 0,991 | `notebooks/02_sensor_modeller.ipynb` |
-| Görüntü: YOLOv8n | `fire_smoke.pt` (Drive > Modeller) | D-Fire, eğitim 14.122 görüntü | 27 Ekim 2026, Colab T4, 50 epoch, 416 px, batch 16 | mAP@0.5 0,731 (duman 0,804, alev 0,658); 200 yangınsız görüntüde yanlış alarm %2,5 | `notebooks/04_yolo_egitim.ipynb` |
+| Görüntü: YOLOv8n | `fire_smoke.pt` (Drive > Modeller) | D-Fire, eğitim klasöründe 14.153 görüntü (YOLO 14.122'sini okudu), val 3.101 | 27 Ekim 2026, Colab T4, 50 epoch, 416 px, batch 16 | mAP@0.5 0,731 (duman 0,804, alev 0,658); 200 yangınsız görüntüde yanlış alarm %2,5 | `notebooks/04_yolo_egitim.ipynb` |
 | Çok-modlu ikinci görüş: CLIP ViT-B/32 | `openai/clip-vit-base-patch32` (Hugging Face, ilk çalıştırmada iner) | Eğitim yok (sıfır-atış) | — | Veto olarak reddedildi; operatöre not olarak kullanılıyor | `notebooks/05_clip_ikinci_gorus.ipynb` |
 | Gömme modeli: bge-m3 | `BAAI/bge-m3` (Hugging Face, ilk çalıştırmada iner, yaklaşık 2,2 GB) | Eğitim yok; 36 madde `kb/chroma_db`'ye yüklenir (Drive > Modeller > `chroma_db.zip`) | — | Arama testi: `docs/arama_testi.md` | `src/rag_deneme.py` |
 
