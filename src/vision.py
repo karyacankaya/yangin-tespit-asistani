@@ -21,8 +21,9 @@ MODEL_YOLU = Path(__file__).resolve().parent.parent / "models" / "fire_smoke.pt"
 
 # ÖNEMLİ — sınıf numaraları: D-Fire etiketlerinde 0 = DUMAN, 1 = ALEV.
 # Eğitimde kullanılan dfire.yaml dosyasında adlar ters yazıldığı için (names: ['fire', 'smoke'])
-# model dosyasının içindeki MODEL.names yanlıştır: 0'a "fire", 1'e "smoke" der.
-# Bu yüzden adlara değil, sınıf NUMARASINA bakıyoruz. (Doğrulama: notebooks/04_yolo_egitim.ipynb)
+# ilk kaydedilen model dosyasında MODEL.names yanlıştır: 0'a "fire", 1'e "smoke" der.
+# Drive'daki kopyada adlar düzeltildi, ağırlıklar aynı. Hangi dosya gelirse gelsin doğru çalışsın diye
+# adlara değil, sınıf NUMARASINA bakıyoruz. (Doğrulama: notebooks/04_yolo_egitim.ipynb)
 SINIF_ANAHTARI = {0: "p_duman", 1: "p_alev"}
 
 # Düşük güvenli tespitleri de alıyoruz; asıl kararı füzyon (src/fusion.py) verir.
