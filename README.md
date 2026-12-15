@@ -1,5 +1,7 @@
 # 🔥 Yangın Tespit ve Müdahale Asistanı
 
+[![testler](https://github.com/karyacankaya/yangin-tespit-asistani/actions/workflows/test.yml/badge.svg)](https://github.com/karyacankaya/yangin-tespit-asistani/actions/workflows/test.yml)
+
 **Kalabalık binalarda sensör + kamera verisini birleştirip yangını erken tespit eden ve personele adım adım müdahale rehberliği yapan yapay zekâ asistanı.**
 
 ---

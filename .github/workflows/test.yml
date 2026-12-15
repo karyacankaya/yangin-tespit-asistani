@@ -1,0 +1,23 @@
+# H13 (MLOps): her push ve pull request'te testler otomatik çalışır.
+# Model dosyaları GitHub'da olmadığı için modelli testler atlanır (SKIPPED);
+# füzyon kuralları ve senaryo testleri her seferinde çalışır.
+name: testler
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Yalnızca testlerin ihtiyaç duyduğu paketler (torch, ultralytics gibi ağır paketler gerekmez).
+      # scikit-learn sürümü requirements.txt ile aynı olmalı.
+      - name: Paketleri kur
+        run: pip install pytest pandas joblib scikit-learn==1.9.1 pillow
+      - name: Testleri çalıştır
+        run: python -m pytest -v
