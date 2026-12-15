@@ -1,0 +1,18 @@
+# Docker imajına girmeyecekler
+.git
+.github
+.env
+.venv
+venv
+__pycache__/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/
+.pytest_cache/
+kb/chroma_db/
+notebooks/
+docs/
+logs/
+runs/
+*.zip
+*.csv

@@ -16,8 +16,9 @@ jobs:
         with:
           python-version: "3.12"
       # Yalnızca testlerin ihtiyaç duyduğu paketler (torch, ultralytics gibi ağır paketler gerekmez).
+      # RAG güvenlik testi Gemini/Chroma/bge-m3 yerine sahte nesne kullanır; python-dotenv yeter.
       # scikit-learn sürümü requirements.txt ile aynı olmalı.
       - name: Paketleri kur
-        run: pip install pytest pandas joblib scikit-learn==1.9.1 pillow
+        run: pip install pytest pandas joblib scikit-learn==1.9.1 pillow python-dotenv
       - name: Testleri çalıştır
         run: python -m pytest -v

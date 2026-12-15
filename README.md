@@ -46,13 +46,22 @@ Model dosyaları yoksa uygulama yine açılır; senaryo dosyalarındaki kayıtl�
 
 Notebook 05 ve 07 D-Fire'ın val ve test görüntülerini kullanır. Drive > `veri seti/DFire/` klasörünü proje klasörünün **yanına** (`../DFire/data/`) koyun ya da yolu `DFIRE_KLASORU` ortam değişkeniyle verin.
 
+### Docker ile çalıştırma
+
+```bash
+docker build -t yangin-asistani .
+docker run --rm -p 8501:8501 --env-file .env yangin-asistani
+```
+
+Tarayıcıda `http://localhost:8501` açılır. İmaj kurulurken bge-m3 indirilir ve bilgi tabanı (Chroma) imajın içinde hazırlanır; ilk kurulum uzun sürer ve imaj birkaç GB'tır. `.env` dosyasında `GEMINI_API_KEY` olmalıdır.
+
 ## 🧪 Testler
 
 ```bash
 python -m pytest
 ```
 
-Füzyon kuralları, senaryoların beklenen seviyeleri (S1 hiç alarm yok, S2 ŞÜPHELİ'de kalır, S3 DOĞRULANMIŞ olur) ve — model dosyaları varsa — sensör, görüntü ve CLIP modelleri test edilir. Model dosyası olmayan testler hata vermez, atlanır (SKIPPED).
+Füzyon kuralları, asistanın güvenlik kuralları (Gemini kapalıyken 112 uyarısı, uydurma madde numarasının kaynak sayılmaması; gerçek Gemini'ye bağlanmadan), senaryoların beklenen seviyeleri (S1 hiç alarm yok, S2 ŞÜPHELİ'de kalır, S3 DOĞRULANMIŞ olur) ve — model dosyaları varsa — sensör, görüntü ve CLIP modelleri test edilir. Model dosyası olmayan testler hata vermez, atlanır (SKIPPED).
 
 ## 🤖 Modeller (özet)
 
