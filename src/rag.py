@@ -6,8 +6,10 @@ Kullanım (başka bir dosyadan):
     print(sonuc["cevap"], sonuc["kaynaklar"])
 
 Deneme (repo klasöründeyken):  python3 src/rag.py
-Önce bir kez `python3 src/rag_deneme.py` çalışmış olmalı (kb/chroma_db onu oluşturur).
+kb/chroma_db yoksa ya da boşsa ilk soruda kb/maddeler.jsonl'den otomatik kurulur
+(Streamlit Cloud gibi kb/chroma_db'nin olmadığı yerler için). `python3 src/rag_deneme.py` de aynı işi yapar.
 """
+import json
 import os
 import re
 from pathlib import Path
@@ -21,6 +23,7 @@ from sentence_transformers import SentenceTransformer
 REPO = Path(__file__).resolve().parent.parent
 CHROMA_YOLU = REPO / "kb" / "chroma_db"
 PROMPT_YOLU = REPO / "kb" / "sistem_promptu.txt"
+JSONL_YOLU = REPO / "kb" / "maddeler.jsonl"
 KAC_MADDE = 5  # Gemini'ye gönderilecek madde sayısı
 ASISTAN_ULASILAMIYOR = "Asistana ulaşılamıyor, 112'yi arayın."  # FOG-05 uyarı metni
 
@@ -32,6 +35,41 @@ MODEL_ADI = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 _hazir = {}
 
 
+def _gomme_modeli_yukle():
+    """bge-m3'ü yükler. BGE_YARIM=1 ise yarı hassasiyetle (float16) yükler:
+    bellekte ~2,2 GB yerine ~1,1 GB tutar (Streamlit Cloud'un ~2,7 GB sınırına sığsın diye).
+    Kendi bilgisayarında bu ayar gerekmez."""
+    if os.environ.get("BGE_YARIM") == "1":
+        import torch
+        return SentenceTransformer("BAAI/bge-m3", model_kwargs={"dtype": torch.float16})
+    return SentenceTransformer("BAAI/bge-m3")
+
+
+def bilgi_tabanini_kur(model, koleksiyon) -> int:
+    """kb/maddeler.jsonl'deki maddeleri Chroma'ya yükler (src/rag_deneme.py ile aynı biçim).
+    Her madde iki vektörle saklanır: yönetmelik metni + personelin eylem adımı. Döner: vektör sayısı."""
+    with open(JSONL_YOLU, encoding="utf-8") as f:
+        maddeler = [json.loads(s) for s in f if s.strip()]
+    metinler = [m["metin"] for m in maddeler]
+    metin_v = model.encode(metinler, normalize_embeddings=True)
+    eylem_v = model.encode([m["eylem_adimi"] for m in maddeler], normalize_embeddings=True)
+
+    def meta(m, parca):
+        return {
+            "madde": m["madde"], "parca": parca, "konu": m["konu"],
+            "bina_tipleri": ", ".join(m["bina_tipleri"]),   # Chroma liste kabul etmez
+            "eylem_adimi": m["eylem_adimi"], "kaynak": m["kaynak"],
+        }
+
+    koleksiyon.add(
+        ids=[f"madde_{m['madde']}_metin" for m in maddeler] + [f"madde_{m['madde']}_eylem" for m in maddeler],
+        embeddings=[list(map(float, v)) for v in metin_v] + [list(map(float, v)) for v in eylem_v],
+        documents=metinler + metinler,
+        metadatas=[meta(m, "metin") for m in maddeler] + [meta(m, "eylem") for m in maddeler],
+    )
+    return koleksiyon.count()
+
+
 def _yukle():
     if not _hazir:
         anahtar = os.environ.get("GEMINI_API_KEY")
@@ -40,9 +78,10 @@ def _yukle():
         koleksiyon = chromadb.PersistentClient(path=str(CHROMA_YOLU)).get_or_create_collection(
             "yonetmelik", metadata={"hnsw:space": "cosine"}
         )
+        model = _gomme_modeli_yukle()
         if koleksiyon.count() == 0:
-            raise RuntimeError("Chroma boş. Önce `python3 src/rag_deneme.py` çalıştır.")
-        _hazir["model"] = SentenceTransformer("BAAI/bge-m3")
+            bilgi_tabanini_kur(model, koleksiyon)   # ilk açılışta bir kez (yaklaşık 1-2 dakika)
+        _hazir["model"] = model
         _hazir["koleksiyon"] = koleksiyon
         # 60 saniyede cevap gelmezse hata ver (sonsuza kadar beklemesin)
         _hazir["gemini"] = genai.Client(
