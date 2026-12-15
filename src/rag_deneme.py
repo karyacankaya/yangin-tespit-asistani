@@ -50,31 +50,43 @@ with open(JSONL_YOLU, encoding="utf-8") as f:
             maddeler.append(json.loads(satir))
 
 istemci = chromadb.PersistentClient(path=str(CHROMA_YOLU))
-koleksiyon = istemci.get_or_create_collection(
-    "yonetmelik", metadata={"hnsw:space": "cosine"}
-)
+# Koleksiyon her çalıştırmada sıfırdan kurulur (eski biçimdeki kayıtlar kalmasın)
+if "yonetmelik" in [k.name for k in istemci.list_collections()]:
+    istemci.delete_collection("yonetmelik")
+koleksiyon = istemci.create_collection("yonetmelik", metadata={"hnsw:space": "cosine"})
 
-print(f"\n{len(maddeler)} madde vektöre çevriliyor...")
+# Her madde İKİ vektörle saklanır:
+#   "metin": yönetmeliğin kendi metni
+#   "eylem": maddenin personel için yazılmış eylem adımı (kb/maddeler.jsonl -> eylem_adimi)
+# Neden? Bazı maddelerde personelin yapacağı iş metinde açıkça yazmaz. Örneğin Madde 77 panelin
+# nereye kurulacağını anlatır; "paneldeki bölge adını not al" adımı yalnızca eylem_adimi'nda geçer.
+# Yalnız metin gömüldüğünde "Alarm çalınca ilk ne yapmalıyım?" sorusunda Madde 77 30. sıradaydı.
+# İki vektörün hangisi soruya daha yakınsa o sayılır (src/rag.py aynı maddeyi bir kez alır).
+# Gemini'ye her iki durumda da maddenin KENDİ METNİ gönderilir (documents = metin).
+print(f"\n{len(maddeler)} madde vektöre çevriliyor (metin + eylem adımı)...")
 metinler = [m["metin"] for m in maddeler]
-embeddingler = model.encode(metinler, normalize_embeddings=True, show_progress_bar=True)
+metin_vektorleri = model.encode(metinler, normalize_embeddings=True, show_progress_bar=True)
+eylem_vektorleri = model.encode([m["eylem_adimi"] for m in maddeler], normalize_embeddings=True)
 
-# upsert: dosyayı ikinci kez çalıştırırsan aynı maddeleri tekrar eklemez, günceller
-koleksiyon.upsert(
-    ids=[f"madde_{m['madde']}" for m in maddeler],
-    embeddings=embeddingler.tolist(),
-    documents=metinler,
-    metadatas=[
-        {
-            "madde": m["madde"],
-            "konu": m["konu"],
-            "bina_tipleri": ", ".join(m["bina_tipleri"]),  # Chroma liste kabul etmez
-            "eylem_adimi": m["eylem_adimi"],
-            "kaynak": m["kaynak"],
-        }
-        for m in maddeler
-    ],
+
+def meta(m, parca):
+    return {
+        "madde": m["madde"],
+        "parca": parca,
+        "konu": m["konu"],
+        "bina_tipleri": ", ".join(m["bina_tipleri"]),  # Chroma liste kabul etmez
+        "eylem_adimi": m["eylem_adimi"],
+        "kaynak": m["kaynak"],
+    }
+
+
+koleksiyon.add(
+    ids=[f"madde_{m['madde']}_metin" for m in maddeler] + [f"madde_{m['madde']}_eylem" for m in maddeler],
+    embeddings=metin_vektorleri.tolist() + eylem_vektorleri.tolist(),
+    documents=metinler + metinler,
+    metadatas=[meta(m, "metin") for m in maddeler] + [meta(m, "eylem") for m in maddeler],
 )
-print("Koleksiyondaki toplam madde sayısı:", koleksiyon.count())
+print("Koleksiyondaki vektör sayısı:", koleksiyon.count(), f"({len(maddeler)} madde x 2)")
 
 # ---------------------------------------------------------------
 # 4) Arama testi: 5 deneme sorusu
@@ -89,10 +101,14 @@ sorular = [
 print("\n--- Arama testi ---")
 for soru in sorular:
     soru_vektoru = model.encode([soru], normalize_embeddings=True).tolist()
-    sonuc = koleksiyon.query(query_embeddings=soru_vektoru, n_results=3)
+    sonuc = koleksiyon.query(query_embeddings=soru_vektoru, n_results=10)
     print(f"\nSORU: {soru}")
-    for sira, (meta, mesafe) in enumerate(
-        zip(sonuc["metadatas"][0], sonuc["distances"][0]), start=1
-    ):
-        print(f"  {sira}. Madde {meta['madde']} ({meta['konu']}), benzerlik {1 - mesafe:.2f}")
-        print(f"     Eylem: {meta['eylem_adimi']}")
+    gorulen = set()
+    for bilgi, mesafe in zip(sonuc["metadatas"][0], sonuc["distances"][0]):
+        if bilgi["madde"] in gorulen:   # aynı maddenin ikinci vektörü: atla
+            continue
+        gorulen.add(bilgi["madde"])
+        print(f"  {len(gorulen)}. Madde {bilgi['madde']} ({bilgi['konu']}), benzerlik {1 - mesafe:.2f} [{bilgi['parca']}]")
+        print(f"     Eylem: {bilgi['eylem_adimi']}")
+        if len(gorulen) == 3:
+            break

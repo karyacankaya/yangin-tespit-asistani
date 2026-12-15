@@ -18,3 +18,27 @@ Model: `BAAI/bge-m3` · Veritabanı: Chroma (`kb/chroma_db`, koleksiyon `yonetme
 - Uzun maddeler (72, 81, 99: 3000+ karakter) tek vektöre sıkışıyor; H8+'da fıkra bazında parçalamak (chunking) skorları iyileştirebilir.
 - Metadata'daki `konu` alanıyla filtreleme (ör. soru "duman" içeriyorsa `where={"konu": "duman"}`) denenebilir.
 - `kb/chroma_db` klasörü GitHub'a yüklenmedi (.gitignore); `python src/rag_deneme.py` ile 1-2 dakikada yeniden oluşturulur.
+
+---
+
+# Arama düzeltmesi: madde başına iki vektör (6 Aralık 2026)
+
+**Sorun:** 20 soruluk asistan testinde 3. soru ("Yangın alarmı çalınca ilk ne yapmalıyım?") yanlış cevaplandı; beklenen Madde 77 aramada **30. sıradaydı**. Sebep madde uzunluğu değil (Madde 77 yalnızca 472 karakter): Madde 77'nin metni panelin nereye kurulacağını anlatıyor, personelin yapacağı iş ("paneldeki bölge adını not al") yalnızca `eylem_adimi` alanında yazıyor ve bu alan aramaya hiç girmiyordu.
+
+**Düzeltme (`src/rag_deneme.py`, `src/rag.py`):** Her madde iki vektörle saklanıyor: yönetmelik metni ve eylem adımı. Soruya hangisi daha yakınsa madde o skorla sıralanıyor; aynı madde bir kez alınıyor. Gemini'ye yine maddenin kendi metni gönderiliyor.
+
+**Sonuç (15 "bilgi tabanında var" sorusu, Gemini'ye giden ilk 5 madde):**
+
+| | Eski (yalnız metin) | Yeni (metin + eylem adımı) |
+|---|---|---|
+| Beklenen maddelerin **hepsi** ilk 5'te | 11 / 15 | **14 / 15** |
+| 3. soru: Madde 77'nin sırası | 30 | **1** |
+| Yukarıdaki 5 deneme sorusunda 1. sıradaki madde | 63, 70, 75, 75, 88 | 63, 70, **77**, **99**, 40 |
+
+Yukarıdaki tabloda ⚠️ işaretli 4. soruda doğru madde (99) artık birinci; 5. soruda birinci sıraya "kaçış merdiveninin girişi dumanlıysa öbür merdivene yönlendir" (Madde 40) geliyor.
+
+Tek eksik 6. soru: beklenen Madde 30 ve 82; Madde 30 birinci sırada geliyor, Madde 82 ilk 5'e girmiyor.
+
+**Dikkat:** Eylem adımlarını ekip yazdı ve test soruları bu adımlara benzer bir dille yazılmış olabilir; bu yüzden yeni sonuç gerçek kullanıcı sorularındaki başarıyı bir miktar olduğundan iyi gösterebilir. Gemini'nin cevapları bu düzeltmeyle yeniden değerlendirilmeli (20 soru tekrar sorulup `docs/asistan_test_seti.xlsx` güncellenmeli).
+
+Chroma'yı yeniden kurmak için: `python src/rag_deneme.py` (eski koleksiyon silinip yeniden oluşturulur).

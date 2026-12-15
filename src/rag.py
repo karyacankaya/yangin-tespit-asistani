@@ -59,10 +59,16 @@ def _maddeleri_bul(soru: str, bina_tipi: str) -> list[dict]:
     """Soruya en yakın KAC_MADDE maddeyi getirir; bina_tipi verilmişse ona uyanları seçer."""
     h = _yukle()
     vektor = h["model"].encode([soru], normalize_embeddings=True).tolist()
-    # Fazladan çekip bina tipine göre eliyoruz (Chroma'da bina_tipleri "otel, avm, kampus" metni)
-    sonuc = h["koleksiyon"].query(query_embeddings=vektor, n_results=15)
+    # Her madde iki vektörle saklı (metin + eylem adımı, bkz. src/rag_deneme.py). Fazladan çekip
+    # aynı maddeyi bir kez alıyoruz; sonuçlar benzerliğe göre sıralı olduğu için maddenin
+    # soruya en yakın vektörü sayılmış olur. Sonra bina tipine göre eliyoruz.
+    sonuc = h["koleksiyon"].query(query_embeddings=vektor, n_results=30)
     maddeler = []
+    gorulen = set()
     for metin, meta in zip(sonuc["documents"][0], sonuc["metadatas"][0]):
+        if meta["madde"] in gorulen:
+            continue
+        gorulen.add(meta["madde"])
         tipler = [t.strip() for t in meta["bina_tipleri"].split(",")]
         if bina_tipi and bina_tipi not in tipler:
             continue
