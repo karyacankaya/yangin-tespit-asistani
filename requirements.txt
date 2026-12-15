@@ -1,1 +1,17 @@
-
+streamlit==1.66.0
+pytest==9.1.1
+sentence-transformers==6.2.0
+chromadb==1.5.9
+google-genai==2.33.0
+python-dotenv==1.2.4
+pandas==3.0.6
+joblib==1.6.0
+ultralytics==8.4.193
+pillow==12.3.0
+matplotlib==3.11.2
+seaborn
+# Sensör modeli bu sürümle eğitildi; farklı sürüm modeli açamayabilir
+scikit-learn==1.9.1
+langgraph==1.2.18
+langchain==1.4.7
+langchain-google-genai==4.4.2
