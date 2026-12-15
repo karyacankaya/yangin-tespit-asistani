@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import time
 from datetime import datetime
@@ -48,6 +49,10 @@ GOSTERILECEK_SENSORLER = {
 # FG-06: operatör bu kadar saniye içinde yanıt vermezse alarm güvenli tarafa (DOGRULANMIS) yükselir
 GERI_SAYIM_SN = 60
 
+# Operatör "Reddet" dedikten sonra bu süre boyunca aynı şüphe tekrar sorulmaz; süre dolunca
+# füzyon hâlâ ŞÜPHELİ diyorsa operatöre yeniden sorulur (reddedilen alarm sonsuza kadar susmasın).
+REDDET_BEKLEME_SN = 300
+
 # Asistana gönderilecek bina tipi (bilgi tabanındaki bina_tipleri ile aynı yazılmalı)
 BINA_TIPLERI = {"S1 Normal": "avm", "S2 Yanlış Alarm": "otel", "S3 Gerçek Yangın": "kampus"}
 
@@ -65,6 +70,29 @@ GECMIS_YOLU = KOK / "logs" / "olay_gunlugu.csv"
 def _goruntu_sonucu(kare: str) -> dict:
     # Aynı kare için modeli her saniye yeniden çalıştırmamak için sonuç saklanır
     return vision_tahmin((KOK / "scenarios" / "kareler" / kare).read_bytes())
+
+
+def _clip_hazir() -> bool:
+    # H12: CLIP notu yalnızca model bilgisayarda indirilmişse gösterilir (demo sırasında 600 MB inmesin)
+    try:
+        if importlib.util.find_spec("transformers") is None:
+            return False
+        from huggingface_hub import try_to_load_from_cache
+
+        from src.multimodal import MODEL_ADI
+        return isinstance(try_to_load_from_cache(MODEL_ADI, "config.json"), str)
+    except Exception:
+        return False
+
+
+CLIP_VAR = _clip_hazir()
+
+
+@st.cache_data(show_spinner=False)
+def _clip_notu(kare: str) -> str:
+    # H12: kameranın sahne tahmini (CLIP); alarm seviyesini değiştirmez, yalnızca operatöre bilgi verir
+    from src.multimodal import operator_notu, sahne_tahmini
+    return operator_notu(sahne_tahmini((KOK / "scenarios" / "kareler" / kare).read_bytes()))
 
 
 def sensor_olasiligi(adim: dict) -> float:
@@ -128,6 +156,7 @@ VARSAYILANLAR = {
     "adim": 0,                  # senaryonun kaçıncı saniyesindeyiz
     "seviye": "NORMAL",         # ekranda gösterilen alarm seviyesi
     "karar": None,              # operatör kararı: None / "ONAY" / "RED"
+    "red_zamani": None,         # operatörün son "Reddet" dediği an
     "dogrulandi": False,        # bir kez DOGRULANMIS olduysa geri dönmez
     "supheli_baslangic": None,  # ŞÜPHELİ'ye geçilen an (geri sayım için)
     "prosedur_adim": 0,         # Müdahale Asistanı'nda tamamlanan adım sayısı
@@ -182,10 +211,55 @@ def seviye_belirle(ham: str) -> str:
     if ss.dogrulandi or ham == "DOGRULANMIS":
         return "DOGRULANMIS"               # gerçek yangın her şeyi ezer
     if ss.karar == "RED":
-        return "NORMAL"                    # operatör reddettiyse şüpheyi tekrar sorma
+        if time.time() - ss.red_zamani < REDDET_BEKLEME_SN:
+            return "NORMAL"                # operatör reddetti: bekleme süresince aynı şüpheyi tekrar sorma
+        ss.karar = None                    # süre doldu: şüphe sürüyorsa operatöre yeniden sorulur
+        gunluge_yaz(f"Ret sonrası {REDDET_BEKLEME_SN} sn doldu — şüphe yeniden değerlendiriliyor")
     if ham == "SUPHELI" or ss.supheli_baslangic is not None:
         return "SUPHELI"                   # şüphe, operatör karar verene kadar sürer
     return "NORMAL"
+
+
+def _kaynak_maddeler(cevap: str) -> list:
+    # Cevapta geçen "Madde N" numaralarından yalnızca bilgi tabanında gerçekten olanları al
+    with open(KOK / "kb" / "maddeler.jsonl", encoding="utf-8") as f:
+        kayitli = {json.loads(s)["madde"] for s in f if s.strip()}
+    return sorted({int(n) for n in re.findall(r"Madde\s+(\d+)", cevap)} & kayitli)
+
+
+def asistana_sor(soru: str, sensor: dict, p_goruntu: dict, prosedur: list) -> dict:
+    """H11: Soruyu önce 5 araçlı ajana (src/agent.py) sorar.
+    Ajan çalışmazsa doğrudan bilgi tabanı aramasına (src/rag.py) düşer; o da çalışmazsa FOG-05 uyarısı döner."""
+    bina = BINA_TIPLERI[ss.senaryo]
+    try:
+        from src.agent import ajana_sor, durum
+        # Ajanın araçlarının okuyacağı o anki durum
+        durum.update(
+            sensor_satiri=sensor,
+            kamera={"p_alev": p_goruntu["p_alev"], "p_duman": p_goruntu["p_duman"]},
+            bina_tipi=bina,
+            bolge=ss.senaryo,
+            itfaiye_bildirildi=ss.dogrulandi,   # 112 simülasyonu zaten yazıldıysa ajan tekrar yazmaz
+            tamamlanan_adimlar=[p["adim"] for p in prosedur[:ss.prosedur_adim]],
+            gunluk=[],
+        )
+        cevap = ajana_sor(soru)
+        # Ajanın yaptıklarını (araç çağrıları) arayüzün günlüğüne ve prosedür listesine aktar
+        for kayit in durum["gunluk"]:
+            gunluge_yaz(f"Ajan: {kayit['olay']}")
+        while ss.prosedur_adim < len(prosedur) and prosedur[ss.prosedur_adim]["adim"] in durum["tamamlanan_adimlar"]:
+            ss.prosedur_adim += 1
+        return {"cevap": cevap, "kaynaklar": _kaynak_maddeler(cevap)}
+    except Exception as ajan_hatasi:
+        try:
+            from src.rag import asistan_cevapla   # paket/Chroma yoksa burada hata verir
+            sonuc = asistan_cevapla(soru, bina, ss.senaryo)
+            sonuc["hata"] = (f"Ajan çalışmadı ({type(ajan_hatasi).__name__}: {ajan_hatasi}); "
+                             "doğrudan bilgi tabanı araması kullanıldı.")
+            return sonuc
+        except Exception as hata:
+            # Uygulama çökmesin; ama sebebi görünsün ki düzeltebilelim
+            return {"cevap": ASISTAN_ULASILAMIYOR, "kaynaklar": [], "hata": f"{type(hata).__name__}: {hata}"}
 
 
 # ================= SAYFA =================
@@ -274,10 +348,35 @@ else:
             st.rerun()
         if sag.button("Reddet — yanlış alarm", key="red"):
             ss.karar = "RED"
+            ss.red_zamani = time.time()
             ss.supheli_baslangic = None
             gunluge_yaz("Operatör reddetti: yanlış alarm")
             seviye_degistir("NORMAL")
             st.rerun()
+
+        # H12: CLIP ikinci görüşü (yalnızca bilgi; karar operatörün)
+        if CLIP_VAR:
+            try:
+                st.info(_clip_notu(adim["kare"]))
+            except Exception:
+                pass   # CLIP çalışmazsa operatör paneli yine çalışır
+
+        # Şüpheli durumda yapılacaklar (kb/prosedur_adimlari.jsonl, seviye = SUPHELI)
+        with st.expander("Şüpheli durumda yapılacaklar", expanded=True):
+            try:
+                for p in prosedur_yukle("SUPHELI"):
+                    st.write(f"{p['adim']}. {p['eylem']} {madde_yazisi(p['ilgili_madde'])}")
+            except Exception:
+                st.error("Prosedür dosyası okunamadı. 112'yi arayın.")
+
+    # ---- NORMAL seviyede vardiya kontrol listesi ----
+    if ss.seviye == "NORMAL":
+        with st.expander("Vardiya kontrol listesi (NORMAL seviye)"):
+            try:
+                for p in prosedur_yukle("NORMAL"):
+                    st.write(f"{p['adim']}. {p['eylem']} {madde_yazisi(p['ilgili_madde'])}")
+            except Exception:
+                st.error("Prosedür dosyası okunamadı.")
 
     # ---- Müdahale Asistanı (yalnızca DOĞRULANMIŞ'ta) ----
     if ss.seviye == "DOGRULANMIS":
@@ -314,13 +413,7 @@ else:
         if sor and soru.strip():
             gunluge_yaz(f"Asistana soruldu: {soru.strip()}")
             with st.spinner("Asistan cevaplıyor..."):
-                try:
-                    from src.rag import asistan_cevapla   # paket/Chroma yoksa burada hata verir
-                    ss.asistan_cevabi = asistan_cevapla(soru.strip(), BINA_TIPLERI[ss.senaryo], ss.senaryo)
-                except Exception as hata:
-                    # Uygulama çökmesin; ama sebebi görünsün ki düzeltebilelim
-                    ss.asistan_cevabi = {"cevap": ASISTAN_ULASILAMIYOR, "kaynaklar": [],
-                                         "hata": f"{type(hata).__name__}: {hata}"}
+                ss.asistan_cevabi = asistana_sor(soru.strip(), sensor, p_goruntu, prosedur)
         if ss.asistan_cevabi:
             st.info(ss.asistan_cevabi["cevap"])
             if ss.asistan_cevabi["kaynaklar"]:

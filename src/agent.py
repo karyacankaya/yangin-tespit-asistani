@@ -7,7 +7,9 @@ Araçlar:
     itfaiyeye_bildir(ozet)   -> SADECE günlüğe "112 ARANDI (SİMÜLASYON)" yazar
     adimi_tamamla(adim_no)   -> prosedür adımını tamamlandı olarak işaretler
 
-Arayüz (app/main.py) her saniye `durum` sözlüğünü günceller; araçlar oradan okur.
+Arayüz (app/main.py) soru kutusuna her soru geldiğinde `durum` sözlüğünü o anki sensör, kamera
+ve prosedür bilgisiyle doldurur, sonra ajana_sor'u çağırır; araçlar durumu oradan okur.
+Ajan çalışmazsa (anahtar yok, internet yok, kota bitti) arayüz doğrudan src/rag.py'ye düşer.
 
 Kullanım (başka bir dosyadan):
     from src.agent import ajana_sor, durum
@@ -42,6 +44,7 @@ durum = {
     "bolge": "3. kat koridor",
     "gunluk": [],               # ajanın yazdığı olaylar (arayüz bunları kendi günlüğüne ekler)
     "tamamlanan_adimlar": [],   # tamamlanan prosedür adım numaraları
+    "itfaiye_bildirildi": False,  # arayüz DOĞRULANMIŞ'ta 112 simülasyonunu zaten yazdıysa True
 }
 
 
@@ -77,7 +80,7 @@ def itfaiyeye_bildir(ozet: str) -> str:
     """İtfaiyeye (112) bildirim yapar. Yalnızca kullanıcı açıkça isterse kullan. ozet: kısa olay özeti."""
     # GERÇEK ARAMA ASLA YOK. Sadece günlüğe yazıyoruz.
     # Model aracı birden fazla kez çağırsa bile bir olay için tek bildirim yazılır.
-    if any(k["olay"].startswith("112 ARANDI") for k in durum["gunluk"]):
+    if durum.get("itfaiye_bildirildi") or any(k["olay"].startswith("112 ARANDI") for k in durum["gunluk"]):
         return "İtfaiyeye zaten bildirildi, tekrar bildirim yapılmadı."
     _gunluge_yaz(f"112 ARANDI (SİMÜLASYON): {ozet}")
     return "Bildirim günlüğe yazıldı (simülasyon, gerçek arama yapılmadı)."
