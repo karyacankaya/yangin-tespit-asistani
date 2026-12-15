@@ -2,6 +2,8 @@
 
 [![testler](https://github.com/karyacankaya/yangin-tespit-asistani/actions/workflows/test.yml/badge.svg)](https://github.com/karyacankaya/yangin-tespit-asistani/actions/workflows/test.yml)
 
+🌐 **Canlı uygulama:** https://yangin-tespit-asistani.streamlit.app/
+
 **Kalabalık binalarda sensör + kamera verisini birleştirip yangını erken tespit eden ve personele adım adım müdahale rehberliği yapan yapay zekâ asistanı.**
 
 ---
