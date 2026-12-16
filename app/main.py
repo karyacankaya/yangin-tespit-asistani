@@ -1,3 +1,4 @@
+import io
 import json
 import re
 import sys
@@ -7,6 +8,31 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+
+st.set_page_config(page_title="Yangın Asistanı", page_icon="🔥", layout="wide")
+
+# ---- Görünüm (CSS): kartlar, başlık bandı, alarm seviyesi kutusu ----
+st.markdown("""
+<style>
+.block-container {padding-top: 3.5rem;}
+.ust-bant {background: linear-gradient(90deg, #C92A2A 0%, #E8590C 55%, #F59F00 100%);
+           color: white; padding: 1.2rem 1.6rem; border-radius: 14px; margin-bottom: 1.2rem;
+           box-shadow: 0 4px 14px rgba(201, 42, 42, .25);}
+.ust-bant h1 {color: white; margin: 0; font-size: 1.9rem; padding: 0;}
+.ust-bant p {margin: .3rem 0 0 0; opacity: .92;}
+div[data-testid="stMetric"] {background: white; border: 1px solid #FFD8C2; border-radius: 12px;
+           padding: .6rem .9rem; box-shadow: 0 1px 4px rgba(0,0,0,.05);}
+.seviye {border-radius: 14px; padding: 1rem 1.3rem; font-size: 1.35rem; font-weight: 700;
+         color: white; margin: .4rem 0 .8rem 0; text-align: center;}
+.seviye.normal {background: #2F9E44;}
+.seviye.supheli {background: #F08C00;}
+.seviye.dogrulanmis {background: #C92A2A; animation: nabiz 1.2s infinite;}
+@keyframes nabiz {0% {box-shadow: 0 0 0 0 rgba(201,42,42,.6);} 70% {box-shadow: 0 0 0 16px rgba(201,42,42,0);}
+                  100% {box-shadow: 0 0 0 0 rgba(201,42,42,0);}}
+section[data-testid="stSidebar"] {border-right: 3px solid #E8590C;}
+div[data-testid="stMetricValue"] {font-size: 1.6rem;}
+</style>
+""", unsafe_allow_html=True)
 
 # ---- Proje kök klasörünü Python'a tanıt (src'den içe aktarma için) ----
 KOK = Path(__file__).resolve().parent.parent
@@ -139,11 +165,12 @@ def virgullu(sayi: float) -> str:
 
 def seviye_kutusu(seviye: str):
     if seviye == "NORMAL":
-        st.success("NORMAL — Durum sakin")
+        sinif, metin = "normal", "🟢 NORMAL — Durum sakin"
     elif seviye == "SUPHELI":
-        st.warning("ŞÜPHELİ — Operatör onayı bekleniyor")
+        sinif, metin = "supheli", "🟡 ŞÜPHELİ — Operatör onayı bekleniyor"
     else:
-        st.error("DOĞRULANMIŞ YANGIN — Prosedürü başlat")
+        sinif, metin = "dogrulanmis", "🔴 DOĞRULANMIŞ YANGIN — Prosedürü başlat"
+    st.markdown(f'<div class="seviye {sinif}">{metin}</div>', unsafe_allow_html=True)
 
 
 # ---- Hafıza (session_state): sayfa her yeniden çalıştığında korunan bilgiler ----
@@ -263,10 +290,16 @@ def asistana_sor(soru: str, sensor: dict, p_goruntu: dict, prosedur: list) -> di
 
 
 # ================= SAYFA =================
-st.title("Yangın Tespit ve Müdahale Asistanı")
+st.markdown(
+    '<div class="ust-bant"><h1>🔥 Yangın Tespit ve Müdahale Asistanı</h1>'
+    '<p>Sensör + kamera verisini birleştirip yangını erken tespit eder, personele adım adım rehberlik eder.</p></div>',
+    unsafe_allow_html=True,
+)
+st.sidebar.markdown("## 🔥 Yangın Asistanı")
+st.sidebar.caption("Kalabalık binalar için erken tespit ve müdahale rehberi")
 
 # ---- Geçmiş olaylar (FG-14, UC-08) ----
-gorunum = st.sidebar.radio("Görünüm", ["Canlı izleme", "Geçmiş olaylar"])
+gorunum = st.sidebar.radio("Görünüm", ["Canlı izleme", "Geçmiş olaylar", "📷 Kameradan dene"])
 if gorunum == "Geçmiş olaylar":
     st.subheader("Geçmiş olaylar")
     if GECMIS_YOLU.exists():
@@ -275,6 +308,66 @@ if gorunum == "Geçmiş olaylar":
     else:
         st.caption("Kayıtlı olay yok.")
     st.stop()   # canlı izleme bölümünü çizme
+
+# ---- Kameradan dene: telefonla/bilgisayarla çekilen fotoğrafta alev ve duman arar ----
+if gorunum == "📷 Kameradan dene":
+    from src.vision import MODEL_YOLU as YOLO_YOLU
+
+    st.subheader("📷 Kameradan dene")
+    st.caption("Bir fotoğraf çekin ya da yükleyin; görüntü modeli (YOLOv8n, D-Fire) alev ve duman arar. "
+               "Telefonda arka kamerayı kullanmak için **Fotoğraf yükle** seçeneğinden kamerayı açabilirsiniz.")
+    if not YOLO_YOLU.exists() or importlib.util.find_spec("ultralytics") is None:
+        st.warning("Görüntü modeli (models/fire_smoke.pt) ya da ultralytics paketi bulunamadı.")
+        st.stop()
+
+    kaynak = st.radio("Görüntü", ["Kamerayla çek", "Fotoğraf yükle"], horizontal=True)
+    if kaynak == "Kamerayla çek":
+        foto = st.camera_input("Fotoğraf çek")
+    else:
+        foto = st.file_uploader("Fotoğraf seç", type=["jpg", "jpeg", "png", "webp"])
+    if foto is None:
+        st.stop()
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    from src.vision import vision_tahmin
+
+    veri = foto.getvalue()
+
+    def yuzde(x):   # 0.87 -> "%87" (Türkçe yazım)
+        return f"%{round(x * 100)}"
+
+    with st.spinner("Görüntü inceleniyor..."):
+        sonuc = vision_tahmin(veri)
+
+    # Bulunan alev/duman kutularını fotoğrafın üzerine çiz
+    resim = Image.open(io.BytesIO(veri)).convert("RGB")
+    cizim = ImageDraw.Draw(resim)
+    kalinlik = max(3, resim.width // 200)
+    yazi = ImageFont.load_default(size=max(16, resim.width // 30))
+    for kutu in sonuc["kutular"]:
+        renk = "red" if kutu["sinif"] == "alev" else "orange"
+        x1, y1, x2, y2 = kutu["koordinatlar"]
+        cizim.rectangle([x1, y1, x2, y2], outline=renk, width=kalinlik)
+        cizim.text((x1 + kalinlik, y1 + kalinlik), f"{kutu['sinif']} {yuzde(kutu['guven'])}", fill=renk, font=yazi)
+
+    en_yuksek = max(sonuc["p_alev"], sonuc["p_duman"])
+    if en_yuksek >= 0.5:
+        st.error(f"🔥 Yangın belirtisi görüldü (alev {yuzde(sonuc['p_alev'])}, duman {yuzde(sonuc['p_duman'])}).")
+    elif en_yuksek >= KAMERA_GORDU_ESIK:
+        st.warning(f"⚠️ Düşük güvenle alev/duman olabilir (alev {yuzde(sonuc['p_alev'])}, duman {yuzde(sonuc['p_duman'])}). "
+                   "Operatör kontrol etmeli.")
+    else:
+        st.success("✅ Görüntüde alev ya da duman görülmedi.")
+
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Alev", yuzde(sonuc["p_alev"]))
+    k2.metric("Duman", yuzde(sonuc["p_duman"]))
+    k3.metric("Füzyon (yalnız kamera)", fuzyon(0.0, sonuc).replace("DOGRULANMIS", "DOĞRULANMIŞ").replace("SUPHELI", "ŞÜPHELİ"))
+    st.image(resim, width="stretch")
+    st.caption("Füzyon kuralına göre tek kaynak (yalnız kamera) ancak çok eminse (%95) yangını tek başına doğrular; "
+               "gerçek sistemde karar sensörle birlikte verilir.")
+    st.stop()
 
 secim = st.sidebar.selectbox("Senaryo", list(SENARYOLAR.keys()))
 if st.sidebar.button("Senaryoyu Başlat", type="primary"):
@@ -323,16 +416,18 @@ else:
         sutun.metric(ad, f"{deger} {birim}", delta=fark, delta_color="inverse")
 
     kaynak = "gerçek modeller" if GERCEK_MODEL else "kayıtlı model çıktısı"
-    st.write(
-        f"**Model olasılıkları ({kaynak}):** sensör = {p_sensor:.2f} · "
-        f"alev = {p_goruntu['p_alev']:.2f} · duman = {p_goruntu['p_duman']:.2f}"
-    )
-    kare_yolu = KOK / "scenarios" / "kareler" / adim["kare"]
-    if kare_yolu.exists():
-        st.image(str(kare_yolu), caption=f"Kamera karesi: {adim['kare']}", width=420)
-    else:
-        st.caption(f"Kamera karesi: {adim['kare']} (dosya yok)")
-    seviye_kutusu(ss.seviye)
+    sol_kolon, sag_kolon = st.columns([3, 2], gap="large")
+    with sol_kolon:
+        kare_yolu = KOK / "scenarios" / "kareler" / adim["kare"]
+        if kare_yolu.exists():
+            st.image(str(kare_yolu), caption=f"📹 Kamera karesi: {adim['kare']}", width="stretch")
+        else:
+            st.caption(f"Kamera karesi: {adim['kare']} (dosya yok)")
+    with sag_kolon:
+        seviye_kutusu(ss.seviye)
+        st.markdown(f"**Model olasılıkları** ({kaynak})")
+        for ad, deger in (("🌡️ Sensör", p_sensor), ("🔥 Alev", p_goruntu["p_alev"]), ("💨 Duman", p_goruntu["p_duman"])):
+            st.progress(min(max(float(deger), 0.0), 1.0), text=f"{ad}: {deger:.2f}")
 
     # ---- Operatör doğrulama paneli (yalnızca ŞÜPHELİ'de) ----
     if ss.seviye == "SUPHELI":
@@ -381,7 +476,7 @@ else:
     # ---- Müdahale Asistanı (yalnızca DOĞRULANMIŞ'ta) ----
     if ss.seviye == "DOGRULANMIS":
         st.divider()
-        st.subheader("Müdahale Asistanı")
+        st.subheader("🧯 Müdahale Asistanı")
         try:
             prosedur = prosedur_yukle("DOGRULANMIS")
         except Exception:
@@ -423,7 +518,7 @@ else:
 
 # ---- Olay günlüğü ----
 st.divider()
-st.subheader("Olay günlüğü")
+st.subheader("📋 Olay günlüğü")
 if ss.gunluk:
     df = pd.DataFrame(ss.gunluk)
     st.dataframe(df, hide_index=True)
